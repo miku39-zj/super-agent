@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>RAG学习路线图</title>
+<style>
+  body { font-family: -apple-system, sans-serif; background: #0f1117; color: #e2e8f0; margin: 0; padding: 24px; }
+  h1 { font-size: 1.4rem; color: #7dd3fc; margin-bottom: 4px; }
+  .subtitle { color: #64748b; font-size: 0.85rem; margin-bottom: 32px; }
+  .roadmap { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+  .concept { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-radius: 10px; border: 1px solid #1e293b; }
+  .concept.mastered { background: #052e16; border-color: #16a34a; }
+  .concept.in-progress { background: #0c1a2e; border-color: #3b82f6; animation: pulse-border 2s infinite; }
+  .concept.not-started { background: #111827; border-color: #1e293b; opacity: 0.6; }
+  @keyframes pulse-border { 0%,100%{border-color:#3b82f6} 50%{border-color:#93c5fd} }
+  .num { font-size: 0.75rem; color: #475569; width: 20px; text-align: center; }
+  .info { flex: 1; }
+  .name { font-size: 0.95rem; font-weight: 500; }
+  .mastered .name { color: #4ade80; }
+  .in-progress .name { color: #60a5fa; }
+  .not-started .name { color: #94a3b8; }
+  .badge { font-size: 0.7rem; padding: 2px 8px; border-radius: 99px; margin-top: 4px; display: inline-block; }
+  .mastered .badge { background: #14532d; color: #4ade80; }
+  .in-progress .badge { background: #1e3a5f; color: #60a5fa; }
+  .not-started .badge { background: #1e293b; color: #475569; }
+  .score { font-size: 0.8rem; color: #64748b; }
+  .mastered .score { color: #4ade80; }
+  .progress-bar { background: #1e293b; border-radius: 99px; height: 6px; margin-top: 32px; max-width: 640px; }
+  .progress-fill { background: linear-gradient(90deg, #16a34a, #3b82f6); height: 6px; border-radius: 99px; width: 25%; transition: width 0.5s; }
+  .progress-label { font-size: 0.75rem; color: #475569; margin-top: 6px; }
+  .arrow { color: #334155; font-size: 0.8rem; padding-left: 36px; }
+</style>
+</head>
+<body>
+<h1>RAG 及其对应方案 — 学习路线图</h1>
+<div class="subtitle">2026-04-21 · 中文 · Intermediate</div>
+<div class="roadmap">
+  <div class="concept mastered">
+    <div class="num">1</div>
+    <div class="info">
+      <div class="name">Naive RAG 核心流程</div>
+      <span class="badge">已掌握</span>
+    </div>
+    <div class="score">90%</div>
+  </div>
+  <div class="arrow">↓</div>
+  <div class="concept mastered">
+    <div class="num">2</div>
+    <div class="info">
+      <div class="name">向量检索原理（余弦相似度）</div>
+      <span class="badge">已掌握</span>
+    </div>
+    <div class="score">85%</div>
+  </div>
+  <div class="arrow">↓</div>
+  <div class="concept in-progress">
+    <div class="num">3</div>
+    <div class="info">
+      <div class="name">Chunking 策略</div>
+      <span class="badge">进行中 ◉</span>
+    </div>
+    <div class="score">60%</div>
+  </div>
+  <div class="arrow">↓</div>
+  <div class="concept not-started">
+    <div class="num">4</div>
+    <div class="info">
+      <div class="name">Rerank 重排序</div>
+      <span class="badge">未开始</span>
+    </div>
+  </div>
+  <div class="arrow">↓</div>
+  <div class="concept not-started">
+    <div class="num">5</div>
+    <div class="info">
+      <div class="name">Advanced RAG（查询优化、混合检索）</div>
+      <span class="badge">未开始</span>
+    </div>
+  </div>
+  <div class="arrow">↓</div>
+  <div class="concept not-started">
+    <div class="num">6</div>
+    <div class="info">
+      <div class="name">Graph RAG</div>
+      <span class="badge">未开始</span>
+    </div>
+  </div>
+  <div class="arrow">↓</div>
+  <div class="concept not-started">
+    <div class="num">7</div>
+    <div class="info">
+      <div class="name">Agentic RAG</div>
+      <span class="badge">未开始</span>
+    </div>
+  </div>
+  <div class="arrow">↓</div>
+  <div class="concept not-started">
+    <div class="num">8</div>
+    <div class="info">
+      <div class="name">RAG 实现（代码）</div>
+      <span class="badge">未开始</span>
+    </div>
+  </div>
+</div>
+<div class="progress-bar"><div class="progress-fill"></div></div>
+<div class="progress-label">总进度：2/8 概念已掌握</div>
+</body>
+</html>

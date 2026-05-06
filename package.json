@@ -1,0 +1,40 @@
+{
+  "name": "super-agent",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "langgraph:start": "tsx langGraph/index.ts",
+    "rag:demo": "tsx src/rag/demo.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.33.0",
+  "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.71",
+    "@ai-sdk/openai": "^3.0.53",
+    "@hey-api/client-fetch": "^0.13.1",
+    "@langchain/core": "^1.1.40",
+    "@langchain/langgraph": "^1.2.9",
+    "@langchain/langgraph-checkpoint": "^1.0.1",
+    "@langchain/openai": "^1.4.4",
+    "@langchain/textsplitters": "^1.0.1",
+    "@orama/orama": "^3.1.18",
+    "ai": "^6.0.168",
+    "chromadb": "^3.4.3",
+    "dotenv": "^17.4.2",
+    "openai": "^6.34.0",
+    "pdfjs-dist": "^5.6.205",
+    "vectra": "^0.14.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.3"
+  }
+}

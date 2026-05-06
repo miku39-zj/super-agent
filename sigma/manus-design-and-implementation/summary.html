@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manus 设计原理与实现 — 学习总结</title>
+<style>
+:root {
+  --bg: #08080c;
+  --surface: rgba(255,255,255,0.03);
+  --surface-hover: rgba(255,255,255,0.08);
+  --border: rgba(255,255,255,0.06);
+  --text: #ededef;
+  --text-secondary: rgba(255,255,255,0.55);
+  --text-tertiary: rgba(255,255,255,0.3);
+  --accent-1: #f43f5e;
+  --accent-2: #fb923c;
+  --accent-gradient: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+  --green: #34d399;
+  --amber: #fbbf24;
+  --font-mono: 'SF Mono', 'Fira Code', 'JetBrains Mono', monospace;
+  --font-sans: -apple-system, 'Inter', system-ui, sans-serif;
+  --radius: 12px;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: var(--bg); color: var(--text); font-family: var(--font-sans);
+  min-height: 100vh; overflow-x: hidden;
+}
+body::before {
+  content: ''; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background:
+    radial-gradient(ellipse 60% 40% at 20% 10%, rgba(244,63,94,0.08), transparent),
+    radial-gradient(ellipse 50% 50% at 80% 80%, rgba(251,146,60,0.06), transparent);
+  pointer-events: none; z-index: 0;
+}
+.container { max-width: 720px; margin: 0 auto; padding: 48px 24px 80px; position: relative; z-index: 1; }
+
+.header { text-align: center; margin-bottom: 48px; }
+.header h1 {
+  font-size: 28px; font-weight: 700;
+  background: var(--accent-gradient); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  margin-bottom: 8px;
+}
+.header .subtitle { font-size: 14px; color: var(--text-secondary); margin-bottom: 16px; }
+.completion-badge {
+  display: inline-block; padding: 6px 20px; border-radius: 20px;
+  background: rgba(52,211,153,0.15); color: var(--green);
+  font-size: 13px; font-family: var(--font-mono); font-weight: 600;
+}
+
+/* Stats Grid */
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 40px; }
+.stat-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 20px; text-align: center; backdrop-filter: blur(12px);
+}
+.stat-value {
+  font-size: 28px; font-weight: 700;
+  background: var(--accent-gradient); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.stat-label { font-size: 12px; color: var(--text-tertiary); margin-top: 4px; font-family: var(--font-mono); }
+
+/* Sections */
+.section { margin-bottom: 32px; }
+.section-title {
+  font-size: 14px; font-family: var(--font-mono); color: var(--text-tertiary);
+  text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 16px;
+}
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 20px; margin-bottom: 12px; backdrop-filter: blur(12px);
+}
+.card h3 { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+.card p { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+
+/* Concept bars */
+.concept-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.concept-name { font-size: 13px; min-width: 200px; }
+.concept-bar { flex: 1; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+.concept-bar-fill { height: 100%; background: var(--accent-gradient); border-radius: 3px; }
+.concept-score { font-size: 12px; font-family: var(--font-mono); color: var(--green); min-width: 36px; text-align: right; }
+
+/* Insights list */
+.insight-list { list-style: none; }
+.insight-list li {
+  font-size: 13px; color: var(--text-secondary); line-height: 1.8;
+  padding-left: 16px; position: relative;
+}
+.insight-list li::before {
+  content: '→'; position: absolute; left: 0; color: var(--accent-1);
+}
+
+@media (max-width: 480px) {
+  .container { padding: 32px 16px 60px; }
+  .header h1 { font-size: 22px; }
+  .stats { grid-template-columns: 1fr; }
+  .concept-name { min-width: 140px; font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>Manus 设计原理与实现</h1>
+    <div class="subtitle">学习总结 · 2026-04-24 ~ 2026-04-25</div>
+    <span class="completion-badge">✓ ALL CONCEPTS MASTERED</span>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card">
+      <div class="stat-value">11/11</div>
+      <div class="stat-label">Concepts Mastered</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">87%</div>
+      <div class="stat-label">Average Mastery</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">4</div>
+      <div class="stat-label">Files Implemented</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">0</div>
+      <div class="stat-label">Unresolved Misconceptions</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">📊 概念掌握度</div>
+    <div class="concept-row">
+      <span class="concept-name">整体架构概览</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:85%"></div></div>
+      <span class="concept-score">85%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">Agent Loop 与上下文工程</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:90%"></div></div>
+      <span class="concept-score">90%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">KV-Cache 优化策略</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:85%"></div></div>
+      <span class="concept-score">85%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">工具/动作空间管理</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:90%"></div></div>
+      <span class="concept-score">90%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">文件系统作为外部记忆</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:85%"></div></div>
+      <span class="concept-score">85%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">todo.md 注意力操控</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:90%"></div></div>
+      <span class="concept-score">90%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">错误处理与上下文保留</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:90%"></div></div>
+      <span class="concept-score">90%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">Few-Shot 模式陷阱与破解</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:85%"></div></div>
+      <span class="concept-score">85%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">沙箱环境设计</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:85%"></div></div>
+      <span class="concept-score">85%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">多智能体协作</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:85%"></div></div>
+      <span class="concept-score">85%</span>
+    </div>
+    <div class="concept-row">
+      <span class="concept-name">动手实现 Mini-Manus</span>
+      <div class="concept-bar"><div class="concept-bar-fill" style="width:85%"></div></div>
+      <span class="concept-score">85%</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">💡 关键洞察</div>
+    <div class="card">
+      <h3>你展示的核心理解</h3>
+      <ul class="insight-list">
+        <li>准确理解 LLM 自回归特性与 KV-Cache 失效的因果关系</li>
+        <li>能从 append-only 原则推导出多个设计决策（错误保留、不删工具、不改历史）</li>
+        <li>主动提出"文件读取时内容还是会进上下文"的好问题，展示了批判性思维</li>
+        <li>清晰区分"文件系统作为外部记忆"（减体积）和"todo.md"（抗漂移）的不同目标</li>
+        <li>理解沙箱隔离优于权限控制的根本原因：通用性 + 不确定性</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">🔍 学习过程中的认知转变</div>
+    <div class="card">
+      <h3>从白名单到沙箱隔离</h3>
+      <p>最初倾向用白名单/黑名单控制 Agent 行为，通过讨论理解了通用 Agent 场景下沙箱隔离的必要性——不是限制能做什么，而是限制影响范围。</p>
+    </div>
+    <div class="card">
+      <h3>从"压缩上下文"到"外部记忆索引"</h3>
+      <p>最初想到的是直接压缩上下文，后来理解了 Manus 的方案更精妙——文件系统作为外部记忆，上下文只保留路径索引，按需追加读取，既不违反 append-only 又减轻了上下文负担。</p>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">🚀 进一步学习建议</div>
+    <div class="card">
+      <h3>推荐下一步</h3>
+      <ul class="insight-list">
+        <li>运行 Mini-Manus 代码，用实际任务测试并观察 Agent Loop 行为</li>
+        <li>为 Mini-Manus 添加结构化变异（Few-Shot 陷阱破解）</li>
+        <li>实现 logit masking 的模拟版本（工具分组约束）</li>
+        <li>尝试实现多 Agent 协作（主 Agent 派生子 Agent 并行执行）</li>
+        <li>阅读 Manus 原文博客深入了解更多细节</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

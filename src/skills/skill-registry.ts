@@ -1,6 +1,9 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const DEFAULT_SKILLS_DIR = join(PROJECT_ROOT, 'skills');
 
 export interface Skill {
   name: string;
@@ -34,7 +37,7 @@ function expandReferences(content: string, baseDir: string): string {
 export class SkillRegistry {
   private skills = new Map<string, Skill>();
 
-  load(skillsDir = join(homedir(), '.claude', 'skills')) {
+  load(skillsDir = DEFAULT_SKILLS_DIR) {
     if (!existsSync(skillsDir)) return;
     for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;

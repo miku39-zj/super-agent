@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import { extname } from 'node:path';
+import { pickSearchTool } from './search-tools.js';
 export const weatherTool: ToolDefinition = {
   name: 'get_weather',
   description: '查询指定城市的天气信息',
@@ -362,6 +363,7 @@ export const allTools: ToolDefinition[] = [
   editFileTool,
   fetchUrlTool,
   startPreviewTool,
+  pickSearchTool(),
 ];
 
 

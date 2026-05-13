@@ -1,11 +1,16 @@
-import { streamText, type ModelMessage } from 'ai';
+import { streamText, NoOutputGeneratedError, type ModelMessage } from 'ai';
 import {
   detect,
   recordCall,
   recordResult,
   resetHistory,
 } from './loop-detection.js';
-import { isRetryable, calculateDelay, sleep } from './retry.js';
+import {
+  isRetryable,
+  calculateDelay,
+  sleep,
+  looksLikeNetworkOrTlsFailure,
+} from './retry.js';
 import { ToolRegistry } from './tools/tool-registry.js';
 const MAX_STEPS = 15;
 const MAX_RETRIES = 3;
@@ -25,13 +30,11 @@ export async function agentLoop(
   registry: ToolRegistry,
   skillTool: any,
   messages: ModelMessage[],
-  system: string | (() => string),
+  system: string,
 ) {
   let step = 0;
   let totalTokens = 0;
-  const getSystem = typeof system === 'function' ? system : () => system;
   resetHistory();
-
   while (step < MAX_STEPS) {
     step++;
     console.log(`\n--- Step ${step} ---`);
@@ -42,17 +45,21 @@ export async function agentLoop(
     let lastToolCall: { name: string; input: unknown } | null = null;
     let stepResponse: Awaited<ReturnType<typeof streamText>['response']>;
     let stepUsage: Awaited<ReturnType<typeof streamText>['usage']>;
-
+    
     // 步骤级重试：包裹整个 stream 消费过程
     for (let attempt = 1; ; attempt++) {
+      let transportFailure = false;
       try {
         const result = streamText({
           model,
-          system: getSystem(),
-          tools: { ...registry.toAISDKFormat(), ...skillTool },
+          system,
+          tools: { ...registry.toAISDKFormat() },
           messages,
           maxRetries: 0,
-          onError: () => {},
+          onError: ({ error }) => {
+            if (looksLikeNetworkOrTlsFailure(error)) transportFailure = true;
+            console.error('  [streamText onError]', error);
+          },
         });
 
         for await (const part of result.fullStream) {
@@ -60,6 +67,25 @@ export async function agentLoop(
             case 'text-delta':
               process.stdout.write(part.text);
               fullText += part.text;
+              break;
+
+            case 'error':
+              if (looksLikeNetworkOrTlsFailure(part.error)) {
+                transportFailure = true;
+              }
+              console.error('  [流错误分片]', part.error);
+              break;
+
+            case 'tool-error':
+              console.error(
+                '  [工具错误]',
+                part.toolName,
+                part.error,
+              );
+              break;
+
+            case 'abort':
+              console.error('  [流中止]', part.reason ?? '(无原因)');
               break;
 
             case 'tool-call': {
@@ -102,8 +128,27 @@ export async function agentLoop(
         stepUsage = await result.usage;
         break;
       } catch (error) {
+        if (NoOutputGeneratedError.isInstance(error)) {
+          if (transportFailure && attempt < MAX_RETRIES) {
+            const delay = calculateDelay(attempt);
+            console.error(
+              `  [重试] 检测到网络/TLS 类失败，${delay}ms 后重试（${attempt}/${MAX_RETRIES}）…`,
+            );
+            await sleep(delay);
+            hasToolCall = false;
+            fullText = '';
+            shouldBreak = false;
+            lastToolCall = null;
+            continue;
+          }
+          console.error(
+            '\n[本轮已跳过] 模型无有效输出。常见原因：① 本机或代理到 https://dashscope.aliyuncs.com 不通（TLS 断开、超时、other side closed）；若日志里出现 localAddress 为 198.18.x.x，多为 Clash/Sing-box TUN，请把 dashscope.aliyuncs.com 设为直连或暂时关闭 TUN。② 会话 JSONL 格式错误导致 InvalidPrompt。',
+          );
+          return;
+        }
         if (attempt > MAX_RETRIES || !isRetryable(error as Error)) throw error;
         const delay = calculateDelay(attempt);
+        console.log(error, 'error');
         console.log(
           `  [重试] 第 ${attempt}/${MAX_RETRIES} 次失败，${delay}ms 后重试...`,
         );

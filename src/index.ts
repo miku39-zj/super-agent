@@ -9,6 +9,15 @@ import { allTools } from './tools/tools.js';
 import { ToolRegistry } from './tools/tool-registry.js';
 import { MCPClient, MockMCPClient } from './tools/mcp-client.js';
 import { ToolDefinition } from './tools/tool-registry.js';
+import { SessionStore } from './session/store'
+import {
+  PromptBuilder,
+  coreRules,
+  toolGuide,
+  deferredTools,
+  sessionContext,
+  type PromptContext,
+} from './context/prompt-builder.js';
 const qwen = createOpenAI({
   baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
   apiKey: process.env.DASHSCOPE_API_KEY,
@@ -128,7 +137,7 @@ function parseSlashCommand(
 const skillRegistry = new SkillRegistry();
 skillRegistry.load();
 async function main() {
-  await connectMCP();
+  // await connectMCP();
   const simCount = registerSimulatedTools();
   console.log(
     `  已注册 ${simCount} 个模拟 MCP 工具（Notion/Browser/Supabase）`,
@@ -149,46 +158,43 @@ async function main() {
 
   const deferredSummary = registry.getDeferredToolSummary();
 
-  const messages: ModelMessage[] = [];
+  // Session 持久化
+  const isContinue = process.argv.includes('--continue');
+  const sessionId = 'default';
+  const store = new SessionStore(sessionId);
+
+  let messages: ModelMessage[] = [];
+  if (isContinue && store.exists()) {
+    messages = store.load();
+    console.log(
+      `\n[Session] 恢复会话 "${sessionId}"，${messages.length} 条历史消息`,
+    );
+  } else {
+    console.log(`\n[Session] 新会话 "${sessionId}"`);
+  }
+
+  // Prompt Pipe 组装 system prompt
+  const builder = new PromptBuilder()
+    .pipe('coreRules', coreRules())
+    .pipe('toolGuide', toolGuide())
+    .pipe('deferredTools', deferredTools())
+    .pipe('sessionContext', sessionContext());
+
+  const promptCtx: PromptContext = {
+    toolCount: registry.getActiveTools().length,
+    deferredToolSummary: registry.getDeferredToolSummary(),
+    sessionMessageCount: messages.length,
+    sessionId,
+  };
+
+  const SYSTEM = builder.build(promptCtx);
   const rl = createInterface({
     input: process.stdin,
     output: process.stdout,
   });
-
-  const BASE_SYSTEM = `你是 Super Agent，一个能读代码、抓网页、生成项目的 AI 助手。
-你有这些工具可用：read_file, write_file, list_directory, edit_file, glob, grep, bash, fetch_url, start_preview, get_weather, calculator。
-你有内置工具和 MCP 工具可用。
-如果你需要的工具不在当前列表中，使用 tool_search 工具搜索可用工具。
-回答要简洁直接。${deferredSummary}
-针对常见任务的执行策略：
-
-1. 用户让你"分析项目"或"找代码"时：
-   先 list_directory 看结构 → grep 定位关键内容 → 必要时 read_file 看细节 → 最后给出归纳总结。
-
-2. 用户给你 URL 时：
-   用 fetch_url 抓取（多 URL 可以并行），再综合总结。
-
-3. 用户让你"做一个网页应用 / 待办应用 / 任意 web demo"时（必须实际调用工具，不要只描述）：
-
-   **重要的项目约定（不要自己重写 bootstrap）**：
-   - app/index.html 已经预置在模板里，固定用 import maps 引 React + Babel Standalone 实时编译 TSX
-   - app/index.html 固定加载 ./App.tsx 作为入口、固定引用 ./styles.css 作为样式
-   - 你**禁止**写入或修改 app/index.html（它已经能正确工作）
-
-   **你需要做的事**：
-   - 用 write_file 至少生成这三个文件：
-     1. app/styles.css — 应用样式
-     2. app/App.tsx — **必须**用 \`import { createRoot } from 'react-dom/client'\` 把组件渲染到 \`document.getElementById('root')\`
-     3. app/Button.tsx 或其他组件 .tsx — 可被 App.tsx import
-   - .tsx 之间用相对路径 import：\`import { Button } from './Button.tsx'\`（必须带 .tsx 后缀）
-   - React 用 \`import React, { useState } from 'react'\`，不要从其他源导入
-   - 文件全部写完后**立即**调用 start_preview 启动预览服务器（这一步绝对不能省）
-   - 最后用一段简短文本告诉用户：生成了哪些文件 + 预览地址
-
-回答简洁直接，独立的工具调用尽量并行执行。`;
   function buildSystem(extraSkillContent?: string): string {
     const reminder = skillRegistry.getDescriptions();
-    const base = BASE_SYSTEM + reminder;
+    const base = SYSTEM + reminder;
     return extraSkillContent
       ? `${base}\n\n# Active Skill\n${extraSkillContent}`
       : base;
@@ -248,9 +254,10 @@ async function main() {
         userContent = slash.args || `Invoke the ${slash.skillName} skill.`;
         console.log(`\n[Skill loaded: ${skill.name}]`);
       }
-
+      const userMsg: ModelMessage = { role: 'user', content: userContent };
+      store.append(userMsg);
       messages.push({ role: 'user', content: userContent });
-      await agentLoop(model, registry, skillTool, messages, () => system);
+      await agentLoop(model, registry, skillTool, messages, system);
       ask();
     });
   }

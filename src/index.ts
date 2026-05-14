@@ -1,10 +1,13 @@
 import 'dotenv/config';
-import { streamText, stepCountIs, type ModelMessage, jsonSchema } from 'ai';
+import { type ModelMessage } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createMockModel } from './mock-model';
 import { createInterface } from 'node:readline';
 import { agentLoop } from './agent-loop.js';
 import { SkillRegistry } from './skills/skill-registry.js';
+import { parseSlashCommand } from './skills/slash-command.js';
+import { buildSystemWithSkills } from './skills/skill-system-prompt.js';
+import { createSkillInvokeTool } from './skills/skill-invoke-tool.js';
 import { allTools } from './tools/tools.js';
 import { ToolRegistry } from './tools/tool-registry.js';
 import { MCPClient, MockMCPClient } from './tools/mcp-client.js';
@@ -126,14 +129,6 @@ async function connectMCP() {
   console.log(`  已注册 ${tools.length} 个 Mock MCP 工具`);
 }
 
-function parseSlashCommand(
-  input: string,
-): { skillName: string; args: string } | null {
-  const match = input.match(/^\/(\S+)(?:\s+(.*))?$/);
-  if (!match) return null;
-  return { skillName: match[1], args: match[2]?.trim() ?? '' };
-}
-
 const skillRegistry = new SkillRegistry();
 skillRegistry.load();
 async function main() {
@@ -192,40 +187,6 @@ async function main() {
     input: process.stdin,
     output: process.stdout,
   });
-  function buildSystem(extraSkillContent?: string): string {
-    const reminder = skillRegistry.getDescriptions();
-    const base = SYSTEM + reminder;
-    return extraSkillContent
-      ? `${base}\n\n# Active Skill\n${extraSkillContent}`
-      : base;
-  }
-  function buildSkillTool(
-    registry: SkillRegistry,
-    getSystem: () => string,
-    setSystem: (s: string) => void,
-  ) {
-    return {
-      description: `Invoke a skill by name. Available skills:\n${registry.getDescriptions()}`,
-      inputSchema: jsonSchema<{ skill: string }>({
-        type: 'object',
-        properties: {
-          skill: { type: 'string', description: 'Skill name to invoke' },
-        },
-        required: ['skill'],
-        additionalProperties: false,
-      }),
-      execute: async ({ skill }: { skill: string }) => {
-        const s = registry.get(skill);
-        if (!s) return `Unknown skill: ${skill}`;
-        setSystem(
-          buildSystem(
-            `Base directory for this skill: ${s.baseDir}\n\n${s.content}`,
-          ),
-        );
-        return `Skill "${skill}" loaded.`;
-      },
-    };
-  }
   function ask() {
     rl.question('\nYou: ', async (input) => {
       const trimmed = input.trim();
@@ -235,20 +196,18 @@ async function main() {
         return;
       }
 
-      let system = buildSystem();
-      const skillTool = buildSkillTool(
-        skillRegistry,
-        () => system,
-        (s) => {
-          system = s;
-        },
-      );
+      let system = buildSystemWithSkills(SYSTEM, skillRegistry);
+      const skillTool = createSkillInvokeTool(skillRegistry, SYSTEM, (s) => {
+        system = s;
+      });
       let userContent = trimmed;
 
       const slash = parseSlashCommand(trimmed);
       if (slash && skillRegistry.has(slash.skillName)) {
         const skill = skillRegistry.get(slash.skillName)!;
-        system = buildSystem(
+        system = buildSystemWithSkills(
+          SYSTEM,
+          skillRegistry,
           `Base directory for this skill: ${skill.baseDir}\n\n${skill.content}`,
         );
         userContent = slash.args || `Invoke the ${slash.skillName} skill.`;

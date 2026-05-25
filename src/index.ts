@@ -33,6 +33,7 @@ import {
   ttlPrune,
   applyDefense,
 } from './context/defense.js';
+import { UsageTracker } from './usage/tracker.js';
 
 const qwen = createOpenAI({
   baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
@@ -219,6 +220,7 @@ async function main() {
     console.log(
       `\n[Session] 新会话（已注入 ${messages.length} 条模拟历史，时间跨度 12 分钟）`,
     );
+    
 
     // Apply three-layer defense
     const beforeTokens = estimateMessageTokens(messages);
@@ -241,7 +243,7 @@ async function main() {
     messages = [];
     timestamps.clear();
   }
-
+  const tracker = new UsageTracker('.usage/today.jsonl');
   // Prompt Pipe 组装 system prompt
   const builder = new PromptBuilder()
     .pipe('coreRules', coreRules())
@@ -290,7 +292,7 @@ async function main() {
       const userMsg: ModelMessage = { role: 'user', content: userContent };
       store.append(userMsg);
       messages.push({ role: 'user', content: userContent });
-      await agentLoop(model, registry, skillTool, messages, system);
+      await agentLoop(model, registry, skillTool, messages, system, tracker);
       ask();
     });
   }

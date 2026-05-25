@@ -12,6 +12,7 @@ import {
   looksLikeNetworkOrTlsFailure,
 } from './retry.js';
 import { ToolRegistry } from './tools/tool-registry.js';
+import { UsageTracker, normalizeUsage } from './usage/tracker.js';
 const MAX_STEPS = 15;
 const MAX_RETRIES = 3;
 const TOKEN_BUDGET = 15000;
@@ -31,6 +32,7 @@ export async function agentLoop(
   skillTool: any,
   messages: ModelMessage[],
   system: string,
+  tracker?: UsageTracker,
 ) {
   let step = 0;
   let totalTokens = 0;
@@ -45,7 +47,7 @@ export async function agentLoop(
     let lastToolCall: { name: string; input: unknown } | null = null;
     let stepResponse: Awaited<ReturnType<typeof streamText>['response']>;
     let stepUsage: Awaited<ReturnType<typeof streamText>['usage']>;
-    
+
     // 步骤级重试：包裹整个 stream 消费过程
     for (let attempt = 1; ; attempt++) {
       let transportFailure = false;
@@ -77,11 +79,7 @@ export async function agentLoop(
               break;
 
             case 'tool-error':
-              console.error(
-                '  [工具错误]',
-                part.toolName,
-                part.error,
-              );
+              console.error('  [工具错误]', part.toolName, part.error);
               break;
 
             case 'abort':
@@ -167,14 +165,23 @@ export async function agentLoop(
 
     messages.push(...stepResponse!.messages);
 
+    // 把 usage 喂给 tracker；tracker 内部按四类 token 分别累加并算 cost
+    const norm = normalizeUsage(stepUsage);
+    const stepRecord = tracker?.record(model?.modelId || 'mock-model', norm);
+    totalTokens +=
+      norm.inputTokens +
+      norm.outputTokens +
+      norm.cacheReadTokens +
+      norm.cacheWriteTokens;
+
     // Token 预算追踪
-    const inp = tokenTotal(
-      (stepUsage as { inputTokens?: unknown })?.inputTokens,
-    );
-    const out = tokenTotal(
-      (stepUsage as { outputTokens?: unknown })?.outputTokens,
-    );
-    totalTokens += inp + out;
+    // const inp = tokenTotal(
+    //   (stepUsage as { inputTokens?: unknown })?.inputTokens,
+    // );
+    // const out = tokenTotal(
+    //   (stepUsage as { outputTokens?: unknown })?.outputTokens,
+    // );
+    // totalTokens += inp + out;
     const pct = Math.round((totalTokens / TOKEN_BUDGET) * 100);
     console.log(`  [Token] ${totalTokens}/${TOKEN_BUDGET} (${pct}%)`);
     if (totalTokens > TOKEN_BUDGET) {

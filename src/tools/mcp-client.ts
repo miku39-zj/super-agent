@@ -18,10 +18,7 @@ export class MCPClient {
   private requestId = 0;
   private pending = new Map<
     number,
-    {
-      resolve: (v: any) => void;
-      reject: (e: Error) => void;
-    }
+    { resolve: (v: any) => void; reject: (e: Error) => void }
   >();
   private serverName: string;
 
@@ -43,6 +40,7 @@ export class MCPClient {
     this.process.on('error', (err) => {
       console.error(`  [MCP] 进程启动失败: ${err.message}`);
     });
+
     this.process.stderr?.on('data', () => {});
 
     this.rl = createInterface({ input: this.process.stdout! });
@@ -125,7 +123,6 @@ export class MCPClient {
   }
 }
 
-
 export class MockMCPClient {
   async connect(): Promise<void> {}
 
@@ -175,12 +172,23 @@ export class MockMCPClient {
       case 'list_issues':
         return JSON.stringify(
           [
-            { number: 42, title: '支持 MCP 协议接入', state: 'open' },
-            { number: 41, title: '循环检测阈值可配置化', state: 'open' },
+            {
+              number: 42,
+              title: '支持 MCP 协议接入',
+              state: 'open',
+              labels: ['enhancement'],
+            },
+            {
+              number: 41,
+              title: '循环检测阈值可配置化',
+              state: 'open',
+              labels: ['feature'],
+            },
             {
               number: 39,
               title: 'Token 预算用完后的优雅降级',
               state: 'closed',
+              labels: ['bug'],
             },
           ],
           null,
@@ -189,15 +197,27 @@ export class MockMCPClient {
       case 'search_repositories':
         return JSON.stringify(
           [
-            { full_name: 'anthropics/anthropic-sdk-python', stars: 2800 },
-            { full_name: 'vercel/ai', stars: 12000 },
-            { full_name: 'modelcontextprotocol/servers', stars: 5600 },
+            {
+              full_name: 'anthropics/anthropic-sdk-python',
+              stars: 2800,
+              description: 'Anthropic Python SDK',
+            },
+            {
+              full_name: 'vercel/ai',
+              stars: 12000,
+              description: 'AI SDK for TypeScript',
+            },
+            {
+              full_name: 'modelcontextprotocol/servers',
+              stars: 5600,
+              description: 'MCP Servers',
+            },
           ],
           null,
           2,
         );
       case 'get_file_contents':
-        return `# README\n\nMock file: ${args.owner}/${args.repo}/${args.path}`;
+        return `# README\n\nThis is a mock file content for ${args.owner}/${args.repo}/${args.path}`;
       default:
         return `未知工具: ${name}`;
     }

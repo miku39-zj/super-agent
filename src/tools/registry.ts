@@ -1,5 +1,6 @@
 import { jsonSchema } from 'ai';
 import type { MCPClient, MockMCPClient } from './mcp-client.js';
+
 export interface ToolDefinition {
   name: string;
   description: string;
@@ -8,9 +9,9 @@ export interface ToolDefinition {
   isReadOnly?: boolean;
   maxResultChars?: number;
   execute: (input: any) => Promise<unknown>;
-  shouldDefer?: boolean; // 是否延迟加载
-  searchHint?: string; // 搜索提示词，帮助 ToolSearch 匹配
-  profile?: string[]; // 工具的执行环境
+  profile?: string[];
+  shouldDefer?: boolean;
+  searchHint?: string;
 }
 
 const DEFAULT_MAX_RESULT_CHARS = 3000;
@@ -25,6 +26,13 @@ export class ToolRegistry {
 
   private activeProfile: string = 'full';
   private discoveredTools = new Set<string>();
+
+  register(...tools: ToolDefinition[]): void {
+    for (const tool of tools) {
+      this.tools.set(tool.name, tool);
+    }
+  }
+
   async registerMCPServer(
     serverName: string,
     client: MCPClient | MockMCPClient,
@@ -49,6 +57,7 @@ export class ToolRegistry {
         isConcurrencySafe: true,
         isReadOnly: true,
         maxResultChars: 3000,
+        profile: ['full'],
         shouldDefer: true,
         searchHint: `${serverName} ${tool.name} ${tool.description}`,
         execute: async (input: any) => {
@@ -69,20 +78,6 @@ export class ToolRegistry {
     this.mcpClients = [];
   }
 
-  register(...tools: ToolDefinition[]): void {
-    for (const tool of tools) {
-      this.tools.set(tool.name, tool);
-    }
-  }
-
-  get(name: string): ToolDefinition | undefined {
-    return this.tools.get(name);
-  }
-
-  getAll(): ToolDefinition[] {
-    return Array.from(this.tools.values());
-  }
-
   setProfile(profile: string): void {
     this.activeProfile = profile;
   }
@@ -95,27 +90,19 @@ export class ToolRegistry {
     this.discoveredTools.add(name);
   }
 
-  toAISDKFormat(): Record<string, any> {
-    const result: Record<string, any> = {};
-    for (const [name, tool] of this.tools) {
-      const maxChars = tool.maxResultChars;
-      const executeFn = tool.execute;
-      result[name] = {
-        description: tool.description,
-        inputSchema: jsonSchema(tool.parameters as any),
-        execute: async (input: any) => {
-          const raw = await executeFn(input);
-          const text =
-            typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2);
-          return truncateResult(text, maxChars);
-        },
-      };
-    }
-    return result;
+  get(name: string): ToolDefinition | undefined {
+    return this.tools.get(name);
+  }
+
+  getAll(): ToolDefinition[] {
+    return Array.from(this.tools.values());
   }
 
   getActiveTools(): ToolDefinition[] {
     return this.getAll().filter((tool) => {
+      if (tool.profile && !tool.profile.includes(this.activeProfile)) {
+        return false;
+      }
       if (tool.shouldDefer && !this.discoveredTools.has(tool.name)) {
         return false;
       }
@@ -142,6 +129,7 @@ export class ToolRegistry {
     const q = query.trim();
     const results: ToolDefinition[] = [];
 
+    // 支持逗号分隔的多个工具名，如 "mcp__github__list_issues,mcp__github__search_repositories"
     const names = q.includes(',')
       ? q
           .split(',')
@@ -156,6 +144,7 @@ export class ToolRegistry {
         this.discoveredTools.add(tool.name);
       }
     }
+
     return results;
   }
 
@@ -210,6 +199,43 @@ export class ToolRegistry {
   private drainQueue(): void {
     const waiting = this.waitQueue.splice(0);
     for (const resolve of waiting) resolve();
+  }
+
+  toAISDKFormat(): Record<string, any> {
+    const result: Record<string, any> = {};
+    const activeTools = this.getActiveTools();
+
+    for (const tool of activeTools) {
+      const maxChars = tool.maxResultChars;
+      const executeFn = tool.execute;
+      const isSafe = tool.isConcurrencySafe === true;
+      const registry = this;
+
+      result[tool.name] = {
+        description: tool.description,
+        inputSchema: jsonSchema(tool.parameters as any),
+        execute: async (input: any) => {
+          if (isSafe) {
+            await registry.acquireConcurrent();
+          } else {
+            await registry.acquireExclusive();
+          }
+          try {
+            const raw = await executeFn(input);
+            const text =
+              typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2);
+            return truncateResult(text, maxChars);
+          } finally {
+            if (isSafe) {
+              registry.releaseConcurrent();
+            } else {
+              registry.releaseExclusive();
+            }
+          }
+        },
+      };
+    }
+    return result;
   }
 }
 

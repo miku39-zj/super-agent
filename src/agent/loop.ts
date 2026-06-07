@@ -1,35 +1,21 @@
-import { streamText, NoOutputGeneratedError, type ModelMessage } from 'ai';
+import { streamText, type ModelMessage } from 'ai';
+import { ToolRegistry } from '../tools/registry.js';
 import {
   detect,
   recordCall,
   recordResult,
   resetHistory,
 } from './loop-detection.js';
-import {
-  isRetryable,
-  calculateDelay,
-  sleep,
-  looksLikeNetworkOrTlsFailure,
-} from './retry.js';
-import { ToolRegistry } from './tools/tool-registry.js';
-import { UsageTracker, normalizeUsage } from './usage/tracker.js';
+import { isRetryable, calculateDelay, sleep } from './retry.js';
+import { type UsageTracker, normalizeUsage } from '../usage/tracker.js';
+
 const MAX_STEPS = 15;
 const MAX_RETRIES = 3;
-const TOKEN_BUDGET = 15000;
-
-function tokenTotal(v: unknown): number {
-  if (typeof v === 'number') return v;
-  if (v && typeof v === 'object' && 'total' in v) {
-    const t = (v as { total?: unknown }).total;
-    return typeof t === 'number' ? t : 0;
-  }
-  return 0;
-}
+const TOKEN_BUDGET = 50000;
 
 export async function agentLoop(
   model: any,
   registry: ToolRegistry,
-  skillTool: any,
   messages: ModelMessage[],
   system: string,
   tracker?: UsageTracker,
@@ -37,6 +23,7 @@ export async function agentLoop(
   let step = 0;
   let totalTokens = 0;
   resetHistory();
+
   while (step < MAX_STEPS) {
     step++;
     console.log(`\n--- Step ${step} ---`);
@@ -45,23 +32,19 @@ export async function agentLoop(
     let fullText = '';
     let shouldBreak = false;
     let lastToolCall: { name: string; input: unknown } | null = null;
-    let stepResponse: Awaited<ReturnType<typeof streamText>['response']>;
-    let stepUsage: Awaited<ReturnType<typeof streamText>['usage']>;
+    let stepResponse: any;
+    let stepUsage: any;
 
-    // 步骤级重试：包裹整个 stream 消费过程
     for (let attempt = 1; ; attempt++) {
-      let transportFailure = false;
       try {
         const result = streamText({
           model,
           system,
-          tools: { ...registry.toAISDKFormat() },
+          tools: registry.toAISDKFormat(),
           messages,
           maxRetries: 0,
-          onError: ({ error }) => {
-            if (looksLikeNetworkOrTlsFailure(error)) transportFailure = true;
-            console.error('  [streamText onError]', error);
-          },
+          providerOptions: { openai: { parallelToolCalls: true } },
+          onError: () => {},
         });
 
         for await (const part of result.fullStream) {
@@ -69,21 +52,6 @@ export async function agentLoop(
             case 'text-delta':
               process.stdout.write(part.text);
               fullText += part.text;
-              break;
-
-            case 'error':
-              if (looksLikeNetworkOrTlsFailure(part.error)) {
-                transportFailure = true;
-              }
-              console.error('  [流错误分片]', part.error);
-              break;
-
-            case 'tool-error':
-              console.error('  [工具错误]', part.toolName, part.error);
-              break;
-
-            case 'abort':
-              console.error('  [流中止]', part.reason ?? '(无原因)');
               break;
 
             case 'tool-call': {
@@ -109,8 +77,14 @@ export async function agentLoop(
               break;
             }
 
-            case 'tool-result':
-              console.log(`  [结果: ${JSON.stringify(part.output)}]`);
+            case 'tool-result': {
+              const output =
+                typeof part.output === 'string'
+                  ? part.output
+                  : JSON.stringify(part.output);
+              const preview =
+                output.length > 120 ? output.slice(0, 120) + '...' : output;
+              console.log(`  [结果: ${part.toolName}] ${preview}`);
               if (lastToolCall) {
                 recordResult(
                   lastToolCall.name,
@@ -119,6 +93,7 @@ export async function agentLoop(
                 );
               }
               break;
+            }
           }
         }
 
@@ -126,29 +101,10 @@ export async function agentLoop(
         stepUsage = await result.usage;
         break;
       } catch (error) {
-        if (NoOutputGeneratedError.isInstance(error)) {
-          if (transportFailure && attempt < MAX_RETRIES) {
-            const delay = calculateDelay(attempt);
-            console.error(
-              `  [重试] 检测到网络/TLS 类失败，${delay}ms 后重试（${attempt}/${MAX_RETRIES}）…`,
-            );
-            await sleep(delay);
-            hasToolCall = false;
-            fullText = '';
-            shouldBreak = false;
-            lastToolCall = null;
-            continue;
-          }
-          console.error(
-            '\n[本轮已跳过] 模型无有效输出。常见原因：① 本机或代理到 https://dashscope.aliyuncs.com 不通（TLS 断开、超时、other side closed）；若日志里出现 localAddress 为 198.18.x.x，多为 Clash/Sing-box TUN，请把 dashscope.aliyuncs.com 设为直连或暂时关闭 TUN。② 会话 JSONL 格式错误导致 InvalidPrompt。',
-          );
-          return;
-        }
         if (attempt > MAX_RETRIES || !isRetryable(error as Error)) throw error;
         const delay = calculateDelay(attempt);
-        console.log(error, 'error');
         console.log(
-          `  [重试] 第 ${attempt}/${MAX_RETRIES} 次失败，${delay}ms 后重试...`,
+          `  [重试] 第 ${attempt}/${MAX_RETRIES} 次，${delay}ms 后...`,
         );
         await sleep(delay);
         hasToolCall = false;
@@ -174,18 +130,28 @@ export async function agentLoop(
       norm.cacheReadTokens +
       norm.cacheWriteTokens;
 
-    // Token 预算追踪
-    // const inp = tokenTotal(
-    //   (stepUsage as { inputTokens?: unknown })?.inputTokens,
-    // );
-    // const out = tokenTotal(
-    //   (stepUsage as { outputTokens?: unknown })?.outputTokens,
-    // );
-    // totalTokens += inp + out;
-    const pct = Math.round((totalTokens / TOKEN_BUDGET) * 100);
-    console.log(`  [Token] ${totalTokens}/${TOKEN_BUDGET} (${pct}%)`);
+    // cache 命中时才打印一行简洁状态，让 cache hit 立刻可见
+    if (stepRecord && (norm.cacheReadTokens > 0 || norm.cacheWriteTokens > 0)) {
+      const tag =
+        norm.cacheReadTokens > 0
+          ? `\x1b[38;5;36m✓ cache hit\x1b[0m`
+          : `\x1b[38;5;220m✎ cache write\x1b[0m`;
+      const detail =
+        norm.cacheReadTokens > 0
+          ? `read ${norm.cacheReadTokens}`
+          : `write ${norm.cacheWriteTokens}`;
+      console.log(
+        `  [${tag}] ${detail} tokens · 本步 $${stepRecord.cost.toFixed(5)}`,
+      );
+    }
+
+    if (totalTokens > TOKEN_BUDGET * 0.9) {
+      console.log(
+        `  [Token] ${totalTokens}/${TOKEN_BUDGET} (${Math.round((totalTokens / TOKEN_BUDGET) * 100)}%)`,
+      );
+    }
     if (totalTokens > TOKEN_BUDGET) {
-      console.log('\n[Token 预算耗尽，强制停止]');
+      console.log('\n[Token 预算耗尽]');
       break;
     }
 
@@ -198,6 +164,6 @@ export async function agentLoop(
   }
 
   if (step >= MAX_STEPS) {
-    console.log('\n[达到最大步数限制，强制停止]');
+    console.log('\n[达到最大步数]');
   }
 }

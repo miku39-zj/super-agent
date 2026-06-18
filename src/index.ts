@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import { type ModelMessage } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createMockModel } from './mock-model.js';
@@ -7,6 +8,7 @@ import { ToolRegistry } from './tools/registry.js';
 import { allTools } from './tools/index.js';
 import { createToolSearchTool } from './tools/tool-search.js';
 import { createMemoryTool } from './tools/memory-tools.js';
+import { createRagTools } from './tools/rag-tools.js';
 import { MockMCPClient } from './tools/mcp-client.js';
 import { agentLoop } from './agent/loop.js';
 import { SessionStore } from './session/store.js';
@@ -21,10 +23,22 @@ import {
 import { estimateMessageTokens } from './context/defense.js';
 import { UsageTracker } from './usage/tracker.js';
 import { MemoryStore } from './memory/store.js';
+import { memoryContext, ragContext } from './context/prompt-pipes.js';
+import { chunkDocument } from './rag/chunker.js';
+import {
+  createMockEmbedder,
+  createDashScopeEmbedder,
+  embed,
+} from './rag/embedder.js';
+import { VectorStore } from './rag/store.js';
 import { createDispatcher, type CommandContext } from './commands/index.js';
 import { debugCommands } from './commands/debug.js';
 import { contextCommands } from './commands/context.js';
 import { memoryCommands } from './commands/memory.js';
+import { ragCommands } from './commands/rag.js';
+import { dreamCommands } from './commands/dream.js';
+import { SkillLoader } from './skills/loader.js';
+import { createSkillCommands } from './commands/skill.js';
 
 const qwen = createOpenAI({
   baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
@@ -45,17 +59,32 @@ const memoryStore = new MemoryStore('.');
 memoryStore.init();
 registry.register(createMemoryTool(memoryStore));
 
+// ── RAG ────────────────────────────────
+const vectorStore = new VectorStore();
+const embedFn = process.env.DASHSCOPE_API_KEY
+  ? createDashScopeEmbedder(process.env.DASHSCOPE_API_KEY)
+  : createMockEmbedder();
+registry.register(...createRagTools(vectorStore, embedFn));
+
 async function connectMCP() {
   const mockClient = new MockMCPClient();
   const tools = await registry.registerMCPServer('github', mockClient);
   console.log(`  已注册 ${tools.length} 个 Mock MCP 工具`);
 }
 
+// ── Skills ────────────────────────────────
+const skillLoader = new SkillLoader('.');
+const loadedSkills = skillLoader.load();
+const activeSkills = new Set<string>();
+
 // ── Commands ────────────────────────────────
 const dispatch = createDispatcher([
   ...debugCommands,
   ...contextCommands,
   ...memoryCommands,
+  ...ragCommands,
+  ...dreamCommands,
+  ...createSkillCommands(skillLoader, activeSkills),
 ]);
 
 async function main() {
@@ -70,7 +99,9 @@ async function main() {
     .pipe('coreRules', coreRules())
     .pipe('toolGuide', toolGuide())
     .pipe('deferredTools', deferredTools())
-    .pipe('memoryContext', () => memoryStore.buildPromptSection())
+    .pipe('memoryContext', memoryContext(memoryStore))
+    .pipe('ragContext', ragContext(vectorStore))
+    .pipe('skillContext', () => skillLoader.buildPromptSection(activeSkills))
     .pipe('sessionContext', sessionContext());
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -104,6 +135,7 @@ async function main() {
         makePromptCtx,
         ask,
         memoryStore,
+        vectorStore,
       };
       const handled = dispatch(trimmed, ctx);
       if (handled === 'async') return;
@@ -131,16 +163,45 @@ async function main() {
     });
   }
 
-  console.log('Super Agent v0.11 — Memory System (type "exit" to quit)');
+  console.log('Super Agent v0.14 — Skills (type "exit" to quit)');
   console.log('快捷命令：');
-  console.log('  /memory         — 查看所有记忆');
-  console.log('  /memory search  — 搜索记忆');
-  console.log('  /context        — 终端里看 context 占用矩阵');
-  console.log('  /usage          — 累计 token 用量和成本');
-  console.log('  status          — 当前消息数、token 和记忆数');
+  console.log('  /skill          — 查看可用的 skills');
+  console.log('  /skill load X   — 激活一个 skill');
+  console.log('  /code-review    — 直接激活并执行 code-review skill');
+  console.log('  /memory         — 查看记忆');
+  console.log('  /lint           — 扫描记忆库');
+  console.log('  /dream          — 记忆整理');
+  console.log('  /context        — context 占用矩阵');
+  console.log('  status          — 当前状态');
   console.log('');
-  console.log(`  已加载 ${memoryStore.list().length} 条历史记忆`);
-  console.log('');
+
+  if (loadedSkills.length > 0) {
+    console.log(`  发现 ${loadedSkills.length} 个 skill：`);
+    for (const s of loadedSkills)
+      console.log(`    /${s.name} — ${s.description}`);
+    console.log('');
+  }
+
+  if (fs.existsSync('docs')) {
+    const files = fs.readdirSync('docs').filter((f) => f.endsWith('.md'));
+    if (files.length > 0) {
+      console.log(`  发现 ${files.length} 个文档，自动导入知识库...`);
+      for (const f of files) {
+        const path = `docs/${f}`;
+        const text = fs.readFileSync(path, 'utf-8');
+        const chunks = chunkDocument(path, text);
+        const embeddings = await embed(
+          embedFn,
+          chunks.map((c) => c.text),
+        );
+        vectorStore.addBatch(
+          chunks.map((c, i) => ({ chunk: c, embedding: embeddings[i] })),
+        );
+        console.log(`    ${f} → ${chunks.length} 个片段`);
+      }
+      console.log(`  知识库就绪，共 ${vectorStore.size()} 个片段\n`);
+    }
+  }
 
   ask();
 }

@@ -1,55 +1,31 @@
 {
   "name": "super-agent",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
   "type": "module",
+  "bin": {
+    "super-agent": "src/index.ts"
+  },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "langgraph:start": "tsx langGraph/index.ts",
-    "rag:demo": "tsx src/rag/demo.ts",
+    "init": "tsx src/index.ts init",
     "continue": "tsx src/index.ts --continue"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "packageManager": "pnpm@10.33.0",
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.71",
-    "@ai-sdk/openai": "^3.0.53",
-    "@hey-api/client-fetch": "^0.13.1",
-    "@hono/node-server": "^2.0.6",
-    "@langchain/core": "^1.1.40",
-    "@langchain/langgraph": "^1.2.9",
-    "@langchain/langgraph-checkpoint": "^1.0.1",
-    "@langchain/openai": "^1.4.4",
-    "@langchain/textsplitters": "^1.0.1",
-    "@larksuiteoapi/node-sdk": "^1.68.0",
-    "@orama/orama": "^3.1.18",
-    "ai": "^6.0.168",
-    "better-sqlite3": "^12.11.1",
-    "chromadb": "^3.4.3",
+    "@ai-sdk/openai": "2.0.44",
+    "@hono/node-server": "1.14.1",
+    "@larksuiteoapi/node-sdk": "^1.62.1",
+    "ai": "5.0.98",
     "croner": "^10.0.1",
-    "dotenv": "^17.4.2",
-    "hono": "^4.12.27",
-    "openai": "^6.34.0",
-    "pdfjs-dist": "^5.6.205",
-    "sqlite-vec": "^0.1.9",
+    "dotenv": "16.5.0",
+    "hono": "4.7.10",
     "turndown": "^7.2.4",
-    "vectra": "^0.14.0",
-    "zod": "^4.3.6"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "better-sqlite3"
-    ]
+    "zod": "3.25.76"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^25.6.0",
+    "@modelcontextprotocol/server-github": "2025.4.8",
+    "@types/node": "22.15.3",
     "@types/turndown": "^5.0.6",
-    "tsx": "^4.21.0",
-    "typescript": "^6.0.3"
+    "tsx": "4.19.4",
+    "typescript": "5.8.3"
   }
 }
